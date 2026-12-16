@@ -35,13 +35,17 @@ command -v hostapd >/dev/null || need+=(hostapd)
 command -v dnsmasq >/dev/null || need+=(dnsmasq-base)
 command -v iw >/dev/null || need+=(iw)
 command -v python3 >/dev/null || need+=(python3)
-[ -e /lib/firmware/regulatory.db-upstream ] || [ ! -e /etc/debian_version ] || need+=(wireless-regdb)
 if [ ${#need[@]} -gt 0 ]; then
-    apt-get update -q && apt-get install -y -q "${need[@]}" || die "패키지를 못 받음(인터넷 필요): ${need[*]}"
+    { apt-get update -q || true; } && apt-get install -y -q "${need[@]}" || die "패키지를 못 받음(인터넷 필요): ${need[*]}"
+fi
+# 보드 이미지에는 이 패키지가 깔려 있어도 파일이 빠져 있다. 그래서 다시 깐다
+REGDB=/lib/firmware/regulatory.db
+if [ -e /etc/debian_version ] && { [ ! -e $REGDB-upstream ] || [ ! -L $REGDB ]; }; then
+    { apt-get update -q || true; } && apt-get install -y -q --reinstall wireless-regdb || die "wireless-regdb 를 못 받음(인터넷 필요)"
 fi
 # 데비안 서명본은 이 커널이 거절해서 한국 채널이 안 열린다
-if [ -e /lib/firmware/regulatory.db-upstream ]; then
-    update-alternatives --set regulatory.db /lib/firmware/regulatory.db-upstream >/dev/null
+if [ -e $REGDB-upstream ]; then
+    update-alternatives --force --set regulatory.db $REGDB-upstream >/dev/null
 fi
 
 echo "[2/4] 와이파이 $SSID, 채널 $CH"
