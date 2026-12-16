@@ -1,4 +1,4 @@
-"""센서에서 udp 전송한 거 받는 입력부"""
+"""센서에서 udp 전송한 거 받는 입력부. 그 전파로 잰 메인 경로 CSI 도 같이 넘긴다"""
 
 from __future__ import annotations
 
@@ -9,6 +9,8 @@ import struct
 import threading
 import time
 from typing import Callable
+
+from main_path import MainPath
 
 MAGIC = b"ARI2"
 HEADER_BYTES = 40
@@ -22,22 +24,32 @@ def is_packet(p: bytes) -> bool:
     return bins != 0 and size == 2 * bins and len(p) == HEADER_BYTES + size
 
 
-def _batches(receive: Callable[[], bytes | None], stop: threading.Event):
+def _batches(
+    receive: Callable[[], tuple[bytes, str] | None], stop: threading.Event
+):
     batch, deadline = [], time.monotonic() + BATCH_S
+    main_path = MainPath()
 
-    while not stop.is_set():
-        packet = receive()
+    try:
+        while not stop.is_set():
+            got = receive()
 
-        if packet is not None and is_packet(packet):
-            batch.append(packet)
+            if got is not None and is_packet(got[0]):
+                packet, sender = got
+                batch.append(packet)
+                main_path.hear(sender, packet)
 
-        if time.monotonic() >= deadline:
-            if batch:
-                stamp = time.time_ns()
-                yield [(stamp, p) for p in batch]
-                batch = []
+            if time.monotonic() >= deadline:
+                batch += main_path.take()
 
-            deadline = time.monotonic() + BATCH_S
+                if batch:
+                    stamp = time.time_ns()
+                    yield [(stamp, p) for p in batch]
+                    batch = []
+
+                deadline = time.monotonic() + BATCH_S
+    finally:
+        main_path.close()
 
 
 def packets(port: int, stop: threading.Event):
@@ -58,7 +70,8 @@ def packets(port: int, stop: threading.Event):
 
         def receive():
             try:
-                return sock.recv(65535)
+                packet, (sender, _) = sock.recvfrom(65535)
+                return packet, sender
             except socket.timeout:
                 return None
 
@@ -96,7 +109,8 @@ def _overheard(port: int, stop: threading.Event):
                 and is_packet(p[head + 8 :])
             ):
                 source = source or where[0]
-                return p[head + 8 :] if where[0] == source else None
+                sender = socket.inet_ntoa(p[12:16])
+                return (p[head + 8 :], sender) if where[0] == source else None
 
             return None
 

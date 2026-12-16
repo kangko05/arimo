@@ -65,18 +65,18 @@ const esc = (text) => String(text).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0
 const clock = (t) => new Date(t * 1000).toLocaleTimeString("ko-KR", {hour12: false, timeZone: "Asia/Seoul"});
 const known = (x, yes, no) => x == null ? "모름" : x ? yes : no;
 
-function spark(rates) {
-  if (!rates.some(([, rpm]) => rpm != null)) return "";
-  const t0 = rates[0][0], t1 = Math.max(rates[rates.length - 1][0], t0 + 1);
+function graph(title, points, now, seconds, low, top) {
+  const t0 = now - seconds;
   let d = "", pen = "M";
-  for (const [t, rpm] of rates) {
-    if (rpm == null) { pen = "M"; continue; }
-    const at = `${(100 * (t - t0) / (t1 - t0)).toFixed(2)},${(58 - 56 * Math.min(rpm, 30) / 30).toFixed(1)}`;
+  for (const [t, v] of points) {
+    if (v == null || t < t0) { pen = "M"; continue; }
+    const at = `${(100 * (t - t0) / seconds).toFixed(2)},${(58 - 56 * (Math.min(Math.max(v, low), top) - low) / (top - low)).toFixed(1)}`;
     d += pen === "M" ? `M${at}L${at}` : `L${at}`;
     pen = "L";
   }
-  return `<div class="mute">최근 10분 호흡수 (0~30회/분)</div><svg viewBox="0 0 100 60" preserveAspectRatio="none">
-    <path d="${d}" fill="none" stroke="var(--bar)" stroke-width="3" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`;
+  return `<div class="mute">${title}${d ? "" : " · 아직 값 없음"}</div><svg viewBox="0 0 100 60" preserveAspectRatio="none">
+    <path d="M0,59L100,59" stroke="var(--line)" vector-effect="non-scaling-stroke"/>
+    <path d="${d}" fill="none" stroke="var(--bar)" stroke-width="2" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`;
 }
 
 function card(r, now) {
@@ -94,7 +94,7 @@ function card(r, now) {
       <div><span class="mute">호흡 상태</span><b>${isFresh ? esc(r.breathing) : "모름"}</b></div>
       <div><span class="mute">호흡수</span><b>${isFresh && r.rpm != null ? r.rpm.toFixed(1) + "회/분" : "–"}</b></div>
     </div>
-    ${spark(r.rates)}
+    ${graph("움직임 (최근 2분, 위: 움직임, 아래: 가만히)", r.moves, now, 120, 0, 1)}
     <table><thead><tr><th>낙상 시각</th><th></th></tr></thead>
     <tbody>${rows || `<tr><td colspan="2" class="mute">낙상 없음</td></tr>`}</tbody></table>
   </section>`;

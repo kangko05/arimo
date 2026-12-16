@@ -44,6 +44,7 @@ class Room:
             "breathing": tick.label if tick else None,
             "rpm": tick.rpm if tick else None,
             "rates": [[t.time, t.rpm] for t in self.ticks],
+            "moves": [[t.time, t.moving] for t in self.ticks],
             "falls": list(reversed(self.events.values())),
         }
 
