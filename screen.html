@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arimo 낙상 · 재실 · 호흡</title>
+<style>
+:root { --bg:#f6f7f9; --card:#fff; --fg:#1b1f24; --mute:#69707a; --line:#e2e5ea;
+        --ok:#1f8a4c; --warn:#c77700; --bad:#c62828; --bar:#3b6fd8; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#111418; --card:#1a1e24; --fg:#e8eaee; --mute:#9aa1ab; --line:#2a2f37;
+          --ok:#4cc27e; --warn:#f0a63a; --bad:#ff5a5a; --bar:#6c98f0; }
+}
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.45 system-ui, sans-serif; }
+header { padding:12px 16px; display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; border-bottom:1px solid var(--line); }
+header h1 { font-size:18px; margin:0; }
+.mute { color:var(--mute); font-size:13px; }
+main { padding:12px 16px; display:grid; gap:12px; max-width:900px; margin:0 auto; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; }
+.room.alarm { border-color:var(--bad); box-shadow:0 0 0 2px var(--bad) inset; }
+.row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.badge { padding:2px 10px; border-radius:999px; font-weight:600; font-size:14px; color:#fff; }
+.b-ok { background:var(--ok); } .b-bad { background:var(--bad); } .b-none { background:var(--mute); }
+.big { font-size:34px; font-weight:700; font-variant-numeric:tabular-nums; }
+svg { width:100%; height:60px; display:block; }
+table { width:100%; border-collapse:collapse; font-size:13px; }
+td, th { text-align:left; padding:4px 6px; border-top:1px solid var(--line); font-variant-numeric:tabular-nums; }
+button { font:inherit; padding:6px 12px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--fg); }
+button.on { background:var(--bar); color:#fff; border-color:var(--bar); }
+.facts { display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); gap:10px; margin:12px 0; }
+.facts b { display:block; font-size:24px; font-variant-numeric:tabular-nums; }
+</style>
+</head>
+<body>
+<header>
+  <h1>낙상 · 재실 · 호흡</h1>
+  <span id="conn" class="mute">연결 중…</span>
+  <button id="sound">소리·진동 켜기</button>
+</header>
+<main id="rooms"><div class="card mute">아직 받은 방이 없습니다</div></main>
+<script>
+const $ = (id) => document.getElementById(id);
+let soundOn = false, ctx = null, seen = new Set(), first = true;
+
+$("sound").onclick = () => {
+  soundOn = !soundOn;
+  if (soundOn && !ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+  $("sound").classList.toggle("on", soundOn);
+  $("sound").textContent = soundOn ? "소리·진동 켜짐" : "소리·진동 켜기";
+};
+
+function beep() {
+  if (!soundOn || !ctx) return;
+  for (let k = 0; k < 3; k++) {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
+    const t = ctx.currentTime + k * 0.35; g.gain.setValueAtTime(0.3, t); g.gain.setValueAtTime(0, t + 0.2);
+    o.start(t); o.stop(t + 0.25);
+  }
+  if (navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]);
+}
+
+const esc = (text) => String(text).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const clock = (t) => new Date(t * 1000).toLocaleTimeString("ko-KR", {hour12: false, timeZone: "Asia/Seoul"});
+const known = (x, yes, no) => x == null ? "모름" : x ? yes : no;
+
+function spark(rates) {
+  if (!rates.some(([, rpm]) => rpm != null)) return "";
+  const t0 = rates[0][0], t1 = Math.max(rates[rates.length - 1][0], t0 + 1);
+  let d = "", pen = "M";
+  for (const [t, rpm] of rates) {
+    if (rpm == null) { pen = "M"; continue; }
+    const at = `${(100 * (t - t0) / (t1 - t0)).toFixed(2)},${(58 - 56 * Math.min(rpm, 30) / 30).toFixed(1)}`;
+    d += pen === "M" ? `M${at}L${at}` : `L${at}`;
+    pen = "L";
+  }
+  return `<div class="mute">최근 10분 호흡수 (0~30회/분)</div><svg viewBox="0 0 100 60" preserveAspectRatio="none">
+    <path d="${d}" fill="none" stroke="var(--bar)" stroke-width="3" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`;
+}
+
+function card(r, now) {
+  const isAlarm = r.falls.some((f) => f.open);
+  const isFresh = r.at != null && now - r.at < 15;
+  const [status, color] = isAlarm ? ["낙상 경보", "b-bad"] : !r.online ? ["신호 없음", "b-none"]
+    : !r.running ? ["낙상 판정 준비 중", "b-none"] : ["정상", "b-ok"];
+  const rows = r.falls.map((f) => `<tr><td>${clock(f.start)}</td><td>${f.open ? "진행 중" : "지남"}</td></tr>`).join("");
+  return `<section class="card room ${isAlarm ? "alarm" : ""}">
+    <div class="row"><b style="font-size:17px">${esc(r.name)}</b><span class="badge ${color}">${status}</span>
+      <span class="mute">신호 세기 ${r.rssi == null ? "–" : r.rssi + " dBm"}</span></div>
+    <div class="facts">
+      <div><span class="mute">재실</span><b>${isFresh ? known(r.presence, "있음", "없음") : "모름"}</b></div>
+      <div><span class="mute">움직임</span><b>${isFresh ? known(r.moving, "움직임", "가만히") : "모름"}</b></div>
+      <div><span class="mute">호흡 상태</span><b>${isFresh ? esc(r.breathing) : "모름"}</b></div>
+      <div><span class="mute">호흡수</span><b>${isFresh && r.rpm != null ? r.rpm.toFixed(1) + "회/분" : "–"}</b></div>
+    </div>
+    ${spark(r.rates)}
+    <table><thead><tr><th>낙상 시각</th><th></th></tr></thead>
+    <tbody>${rows || `<tr><td colspan="2" class="mute">낙상 없음</td></tr>`}</tbody></table>
+  </section>`;
+}
+
+function render(s) {
+  let isNew = false;
+  for (const r of s.rooms) for (const f of r.falls) {
+    const key = r.room + ":" + f.id;
+    if (!seen.has(key)) { seen.add(key); isNew = true; }
+  }
+  if (s.rooms.length) $("rooms").innerHTML = s.rooms.map((r) => card(r, s.now)).join("");
+  if (isNew && !first) beep();
+  first = false;
+}
+
+async function poll() {
+  try {
+    const s = await (await fetch("/api/state")).json();
+    render(s);
+    $("conn").textContent = "연결됨 · " + clock(s.now);
+  } catch { $("conn").textContent = "연결 끊김. 다시 연결 중"; }
+  setTimeout(poll, 1000);
+}
+poll();
+</script>
+</body>
+</html>
