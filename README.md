@@ -43,9 +43,9 @@
 - 다른 기기에서 보려면 `arimo.conf` 의 `SCREEN` 을 `0.0.0.0:8088` 로 바꾸고 `http://<기기 IP>:8088` 을 연다. 로그인이 없어서 같은 네트워크의 누구나 볼 수 있다.
 - 빼려면 `SCREEN` 을 비우고 `screen.py`, `screen.html` 을 지운다.
 
-## 결과 모양
+## 결과
 
-회사 문서 "기기 인터페이스 - 긴급 · 무호흡 · 수집"(2026-12-02)의 모양 그대로 보낸다. 서버를 비워 두면 같은 내용이 `results/dryrun.jsonl` 에 한 줄씩 `{"at", "method", "path", "body"}` 로 남는다. 아래는 녹화를 넣어 실제로 나온 값이다.
+서버를 비워 두면 같은 내용이 `results/dryrun.jsonl` 에 한 줄씩 `{"at", "method", "path", "body"}` 로 남는다. 아래는 녹화를 넣어 실제로 나온 값이다.
 
 **낙상** `POST /device/checks`: 경보가 나면 바로 보낸다. 그 뒤 앱이 답할 때까지 2초마다 `GET /device/checks/{checkId}` 로 본다.
 
