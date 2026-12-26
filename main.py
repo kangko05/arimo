@@ -279,13 +279,13 @@ def measure(intake: Intake, judge: JudgeProcess) -> int:
     return judge.ended()
 
 
-def open_screen(address: str | None, names: dict[int, str]):
+def open_screen(address: str | None, names: dict[int, str], judge: Path, store: Path):
     if not address:
         return None
     try:
         from screen import Screen
 
-        screen = Screen(address, names)
+        screen = Screen(address, names, judge, store)
     except (ImportError, OSError, ValueError, OverflowError) as error:
         print(f"화면을 켜지 못함: {error}", flush=True)
         return None
@@ -315,7 +315,7 @@ def run(a, names, key, intake, judge) -> int:
         flush=True,
     )
 
-    screen = open_screen(a.screen, names)
+    screen = open_screen(a.screen, names, a.judge, a.outbox / "retrain")
     views: dict[int, RoomView] = {}
     packet_at: dict[int, float] = {}
     told = None

@@ -37,11 +37,13 @@ button.on { background:var(--bar); color:#fff; border-color:var(--bar); }
   <h1>낙상 · 재실 · 호흡</h1>
   <span id="conn" class="mute">연결 중…</span>
   <button id="sound">소리·진동 켜기</button>
+  <button id="retrain">재학습</button>
+  <span id="note" class="mute"></span>
 </header>
 <main id="rooms"><div class="card mute">아직 받은 방이 없습니다</div></main>
 <script>
 const $ = (id) => document.getElementById(id);
-let soundOn = false, ctx = null, seen = new Set(), first = true;
+let soundOn = false, ctx = null, seen = new Set(), first = true, answered = new Set();
 
 $("sound").onclick = () => {
   soundOn = !soundOn;
@@ -49,6 +51,32 @@ $("sound").onclick = () => {
   $("sound").classList.toggle("on", soundOn);
   $("sound").textContent = soundOn ? "소리·진동 켜짐" : "소리·진동 켜기";
 };
+
+async function post(path, body) {
+  try { return await (await fetch(path, {method: "POST", body: JSON.stringify(body || {})})).json(); }
+  catch { return {code: -1, error: "연결 끊김"}; }
+}
+
+$("retrain").onclick = async () => {
+  $("retrain").disabled = true;
+  $("note").textContent = "재학습 중… 1분쯤 걸립니다";
+  const r = await post("/api/retrain");
+  $("note").textContent = r.code === 0 ? "재학습 끝. 새 판정으로 바뀜"
+    : r.code === 3 ? "재학습했지만 기준을 넘지 못해 그대로 둠" : "재학습 못 함: " + (r.error || "코드 " + r.code);
+  $("retrain").disabled = false;
+};
+
+$("rooms").addEventListener("pointerdown", async (e) => {
+  const b = e.target.closest("button[data-id]");
+  if (!b) return;
+  const room = Number(b.dataset.room), id = Number(b.dataset.id);
+  const desc = (prompt("실제로 무엇을 했는지 적어 주세요 (예: 의자에 털썩 앉음)") || "").trim();
+  if (!desc) return;
+  const r = await post("/api/answer", {room, event_id: id, desc});
+  if (r.code === 0) answered.add(room + ":" + id);
+  $("note").textContent = r.code !== 0 ? "기록 못 함: " + (r.error || "코드 " + r.code)
+    : r.sample ? "헛경보로 기록함" : "기록했지만 이 경보는 재학습에 쓸 자료가 남아 있지 않음";
+});
 
 function beep() {
   if (!soundOn || !ctx) return;
@@ -84,7 +112,8 @@ function card(r, now) {
   const isFresh = r.at != null && now - r.at < 15;
   const [status, color] = isAlarm ? ["낙상 경보", "b-bad"] : !r.online ? ["신호 없음", "b-none"]
     : !r.running ? ["낙상 판정 준비 중", "b-none"] : ["정상", "b-ok"];
-  const rows = r.falls.map((f) => `<tr><td>${clock(f.start)}</td><td>${f.open ? "진행 중" : "지남"}</td></tr>`).join("");
+  const rows = r.falls.map((f) => `<tr><td>${clock(f.start)}</td><td>${f.open ? "진행 중" : "지남"}</td>
+    <td>${answered.has(r.room + ":" + f.id) ? "헛경보로 기록됨" : `<button data-room="${r.room}" data-id="${f.id}">헛경보였음</button>`}</td></tr>`).join("");
   return `<section class="card room ${isAlarm ? "alarm" : ""}">
     <div class="row"><b style="font-size:17px">${esc(r.name)}</b><span class="badge ${color}">${status}</span>
       <span class="mute">신호 세기 ${r.rssi == null ? "–" : r.rssi + " dBm"}</span></div>
@@ -95,8 +124,8 @@ function card(r, now) {
       <div><span class="mute">호흡수</span><b>${isFresh && r.rpm != null ? r.rpm.toFixed(1) + "회/분" : "–"}</b></div>
     </div>
     ${graph("움직임 (최근 2분, 위: 움직임, 아래: 가만히)", r.moves, now, 120, 0, 1)}
-    <table><thead><tr><th>낙상 시각</th><th></th></tr></thead>
-    <tbody>${rows || `<tr><td colspan="2" class="mute">낙상 없음</td></tr>`}</tbody></table>
+    <table><thead><tr><th>낙상 시각</th><th></th><th></th></tr></thead>
+    <tbody>${rows || `<tr><td colspan="3" class="mute">낙상 없음</td></tr>`}</tbody></table>
   </section>`;
 }
 

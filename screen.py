@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import http.server
 import json
+import subprocess
 import threading
 import time
 from collections import deque
@@ -50,10 +51,13 @@ class Room:
 
 
 class Screen:
-    def __init__(self, address: str, names: Mapping[int, str]):
+    def __init__(
+        self, address: str, names: Mapping[int, str], judge: Path, store: Path
+    ):
         host, _, port = address.rpartition(":")
 
         self.names, self.rooms, self.lock = names, {}, threading.Lock()
+        self.judge, self.store = judge, store
         self.server = http.server.ThreadingHTTPServer(
             (host or "127.0.0.1", int(port)), self._handler()
         )
@@ -81,6 +85,34 @@ class Screen:
             ]
         return {"now": time.time(), "rooms": rooms}
 
+    def answer(self, body: dict) -> dict:
+        return self._judge(
+            "feedback",
+            "--event",
+            str(int(body["event_id"])),
+            "--room",
+            str(int(body["room"])),
+            "--answer",
+            "ok",
+            "--desc",
+            str(body["desc"]),
+        )
+
+    def retrain(self) -> dict:
+        return self._judge("retrain")
+
+    def _judge(self, name: str, *options: str) -> dict:
+        done = subprocess.run(
+            [str(self.judge), name, "--retrain-dir", str(self.store), *options],
+            stdout=subprocess.PIPE,
+        )
+        result = json.loads(done.stdout or b"{}")
+        return {
+            "code": done.returncode,
+            "error": result.get("error"),
+            "sample": result.get("sample"),
+        }
+
     def close(self) -> None:
         self.server.shutdown()
         self.server.server_close()
@@ -91,12 +123,25 @@ class Screen:
                 if self.path == "/":
                     self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
                 elif self.path == "/api/state":
-                    body = json.dumps(screen.state(), ensure_ascii=False).encode(
-                        "utf-8"
-                    )
-                    self._send(200, body, "application/json; charset=utf-8")
+                    self._json(200, screen.state())
                 else:
                     self._send(404, b"", "text/plain")
+
+            def do_POST(self):
+                try:
+                    if self.path == "/api/answer":
+                        length = int(self.headers.get("Content-Length") or 0)
+                        self._json(200, screen.answer(json.loads(self.rfile.read(length))))
+                    elif self.path == "/api/retrain":
+                        self._json(200, screen.retrain())
+                    else:
+                        self._send(404, b"", "text/plain")
+                except (ValueError, KeyError, TypeError, OSError) as error:
+                    self._json(400, {"code": -1, "error": str(error)})
+
+            def _json(self, code, value):
+                body = json.dumps(value, ensure_ascii=False).encode("utf-8")
+                self._send(code, body, "application/json; charset=utf-8")
 
             def _send(self, code, body, kind):
                 self.send_response(code)
