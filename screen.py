@@ -93,13 +93,29 @@ class Screen:
             "--room",
             str(int(body["room"])),
             "--answer",
-            "ok",
+            str(body.get("answer", "ok")),
             "--desc",
             str(body["desc"]),
         )
 
     def retrain(self) -> dict:
         return self._judge("retrain")
+
+    def status(self) -> dict:
+        done = subprocess.run(
+            [str(self.judge), "retrain-status", "--retrain-dir", str(self.store)],
+            stdout=subprocess.PIPE,
+        )
+        full = json.loads(done.stdout)
+        last = full.get("last_run") or {}
+        return {
+            "answered": full.get("samples"),
+            "waiting": full.get("candidates"),
+            "retrained": full.get("heads") == "retrained",
+            "running": full.get("running"),
+            "has_pack": full.get("has_pack"),
+            "last": {"at": last.get("kst"), "code": last.get("code")},
+        }
 
     def _judge(self, name: str, *options: str) -> dict:
         done = subprocess.run(
@@ -124,6 +140,11 @@ class Screen:
                     self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
                 elif self.path == "/api/state":
                     self._json(200, screen.state())
+                elif self.path == "/api/retrain":
+                    try:
+                        self._json(200, screen.status())
+                    except (ValueError, OSError) as error:
+                        self._json(400, {"code": -1, "error": str(error)})
                 else:
                     self._send(404, b"", "text/plain")
 

@@ -186,6 +186,13 @@ def parse(argv):
         help="결과를 브라우저로 보는 화면. 포트만 주면 이 기기에서만 열린다. 없으면 켜지 않는다",
     )
 
+    p.add_argument(
+        "--retrain-at",
+        metavar="시:분",
+        default="02:00",
+        help="날마다 낙상 재학습을 돌리는 시각(한국 시각). 빈 값이면 돌리지 않는다",
+    )
+
     p.add_argument("--outbox", type=Path, default=Path("results"))
     p.add_argument("--daily-s", type=float, default=300.0)
     p.add_argument("--health-s", type=float, default=60.0)
@@ -279,6 +286,39 @@ def measure(intake: Intake, judge: JudgeProcess) -> int:
     return judge.ended()
 
 
+def retrain_daily(judge: Path, store: Path, at: str) -> None:
+    try:
+        hour, minute = (int(part) for part in at.split(":"))
+        datetime.time(hour, minute)
+    except ValueError:
+        print(f"재학습 시각 {at!r} 을 읽지 못해 자동 재학습을 끔", flush=True)
+        return
+
+    def wait() -> float:
+        now = datetime.datetime.now(KST)
+        then = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if then <= now:
+            then += datetime.timedelta(days=1)
+        return (then - now).total_seconds()
+
+    def loop() -> None:
+        while True:
+            time.sleep(wait())
+            try:
+                done = subprocess.run(
+                    [str(judge), "retrain", "--retrain-dir", str(store), "--if-changed"],
+                    stdout=subprocess.DEVNULL,
+                )
+                result = {0: "통과", 3: "불통과", 4: "돌리지 않음"}.get(
+                    done.returncode, f"실패({done.returncode})"
+                )
+                print(f"자동 재학습 {result}", flush=True)
+            except OSError as error:
+                print(f"자동 재학습을 돌리지 못함: {error}", flush=True)
+
+    threading.Thread(target=loop, daemon=True, name="retrain").start()
+
+
 def open_screen(address: str | None, names: dict[int, str], judge: Path, store: Path):
     if not address:
         return None
@@ -316,6 +356,8 @@ def run(a, names, key, intake, judge) -> int:
     )
 
     screen = open_screen(a.screen, names, a.judge, a.outbox / "retrain")
+    if a.retrain_at:
+        retrain_daily(a.judge, a.outbox / "retrain", a.retrain_at)
     views: dict[int, RoomView] = {}
     packet_at: dict[int, float] = {}
     told = None

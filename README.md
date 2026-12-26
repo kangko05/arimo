@@ -49,6 +49,16 @@
 2. 헛경보가 나면 화면의 낙상 목록에서 `헛경보였음` 을 누르고 실제로 한 행동을 적는다.
 3. 화면 위의 `재학습` 을 누른다. 1분쯤 걸리고, 끝나면 켜 둔 채로 새 판정으로 바뀐다.
 
+날마다 `arimo.conf` 의 `RETRAIN_AT`(기본 02:00)에도 한 번 돈다. 헛경보 기록이 그대로면 돌지 않는다.
+
+화면 없이 요청으로도 된다.
+
+| 요청 | 하는 일 |
+| --- | --- |
+| `POST /api/answer` `{"room": 1, "event_id": 번호, "desc": "의자에 앉음"}` | 헛경보로 기록. 번호는 `GET /api/state` 의 `falls[].id`. 취소하려면 `"answer": "not_ok"` 를 더한다 |
+| `POST /api/retrain` | 지금 재학습. 끝나면 `code` 가 0 통과, 3 불통과, 4 돌리지 못함 |
+| `GET /api/retrain` | 헛경보로 기록한 수(`answered`), 답을 기다리는 경보 수(`waiting`), 마지막 재학습 시각과 `code`, `retrain.pack` 이 있는지(`has_pack`) |
+
 ## 결과
 
 서버를 비워 두면 같은 내용이 `results/dryrun.jsonl` 에 한 줄씩 `{"at", "method", "path", "body"}` 로 남는다. 아래는 녹화를 넣어 실제로 나온 값이다.
