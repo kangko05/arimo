@@ -75,7 +75,7 @@ $("rooms").addEventListener("pointerdown", async (e) => {
   const r = await post("/api/answer", {room, event_id: id, desc});
   if (r.code === 0) answered.add(room + ":" + id);
   $("note").textContent = r.code !== 0 ? "기록 못 함: " + (r.error || "코드 " + r.code)
-    : r.sample ? "헛경보로 기록함" : "기록했지만 이 경보는 재학습에 쓸 자료가 남아 있지 않음";
+    : r.sample ? "헛경보로 기록함" : "헛경보로 기록함. 이 경보의 재학습 자료는 아직 없음(경보 직후면 몇 초 뒤에 생김)";
 });
 
 function beep() {
